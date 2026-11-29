@@ -1,0 +1,45 @@
+name: Build and release loader
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: loader-release
+  cancel-in-progress: true
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and self-test
+        shell: powershell
+        run: ./build.ps1
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/* -DestinationPath gomodere-loader-win-x86.zip
+          $sha = (Get-FileHash -LiteralPath gomodere-loader-win-x86.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  gomodere-loader-win-x86.zip" | Set-Content -LiteralPath gomodere-loader-win-x86.zip.sha256 -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gomodere-loader-win-x86
+          path: |
+            gomodere-loader-win-x86.zip
+            gomodere-loader-win-x86.zip.sha256
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create latest --target $env:GITHUB_SHA --title 'Gomodere Loader' --notes "Windows x86 loader. Commit: $env:GITHUB_SHA"
+            if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
+          }
+          gh release upload latest gomodere-loader-win-x86.zip gomodere-loader-win-x86.zip.sha256 --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+          gh release edit latest --notes "Windows x86 loader. Commit: $env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Release metadata update failed' }
